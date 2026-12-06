@@ -1,6 +1,7 @@
 using System;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace TownOfUsStatsExporter.Export;
@@ -60,6 +61,13 @@ public static class ApiClient
 
             if (response.IsSuccessStatusCode)
             {
+                // Clair answers 200 with success:false for games it intentionally skips (e.g. too few players).
+                if (IsExplicitFailure(body))
+                {
+                    TownOfUsStatsPlugin.Logger.LogWarning($"API skipped the game: {body}");
+                    return SendResult.Rejected;
+                }
+
                 TownOfUsStatsPlugin.Logger.LogInfo($"API accepted game stats ({(int)response.StatusCode})");
                 TownOfUsStatsPlugin.Logger.LogDebug($"API response: {body}");
                 return SendResult.Success;
@@ -85,9 +93,26 @@ public static class ApiClient
         return SendResult.Retryable;
     }
 
+    private static bool IsExplicitFailure(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty("success", out var success)
+                   && success.ValueKind == JsonValueKind.False;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        // Sending runs in the background, so a long timeout costs nothing. A timeout means the game
+        // is queued and sent again, and the API may already have saved it, so prefer waiting.
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
         client.DefaultRequestHeaders.Add("User-Agent", $"TownOfUs-StatsExporter/{TownOfUsStatsPlugin.PluginVersion}");
         return client;
     }
