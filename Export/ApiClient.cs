@@ -48,9 +48,10 @@ public static class ApiClient
     public static async Task<SendResult> SendToApiAsync(string json, string endpoint)
     {
         var apiUrl = BuildApiUrl(endpoint);
-        if (apiUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var uri) || !TransportPolicy.IsAllowed(uri))
         {
-            TownOfUsStatsPlugin.Logger.LogWarning("API endpoint uses plain HTTP - token and secret are sent unencrypted");
+            TownOfUsStatsPlugin.Logger.LogError($"Refusing to send credentials to {apiUrl}: use https (plain http is allowed only for localhost and private network addresses)");
+            return SendResult.Rejected;
         }
 
         try

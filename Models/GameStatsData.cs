@@ -131,12 +131,14 @@ public class PlayerExportData
 
     /// <summary>
     /// Gets or sets language-independent role identifiers, parallel to <see cref="Roles"/>.
+    /// Empty when roles had to be parsed from the TOU summary text (GameHistory unavailable).
     /// </summary>
     [JsonPropertyName("roleIds")]
     public List<string> RoleIds { get; set; } = new();
 
     /// <summary>
     /// Gets or sets language-independent modifier identifiers, parallel to <see cref="Modifiers"/>.
+    /// Empty when modifiers had to be parsed from the TOU summary text (GameHistory unavailable).
     /// </summary>
     [JsonPropertyName("modifierIds")]
     public List<string> ModifierIds { get; set; } = new();

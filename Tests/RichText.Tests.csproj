@@ -9,6 +9,7 @@
     <ItemGroup>
         <!-- RichText has no game dependencies, so it is compiled in directly instead of referencing the plugin -->
         <Compile Include="../Export/RichText.cs" Link="RichText.cs" />
+        <Compile Include="../Export/TransportPolicy.cs" Link="TransportPolicy.cs" />
     </ItemGroup>
 
     <ItemGroup>

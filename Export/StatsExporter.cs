@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -102,12 +103,12 @@ public static class StatsExporter
                 return;
             }
 
-            await SendPendingAsync(config.ApiEndpoint!);
+            await SendPendingAsync(config);
 
             var json = JsonSerializer.Serialize(data, JsonOptions);
             if (await ApiClient.SendToApiAsync(json, config.ApiEndpoint!) == SendResult.Retryable)
             {
-                await QueuePendingAsync(json, data.GameInfo.GameId);
+                await QueuePendingAsync(data);
             }
         }
         catch (Exception ex)
@@ -127,12 +128,7 @@ public static class StatsExporter
             Directory.CreateDirectory(GameLogsFolder);
             var filePath = Path.Combine(GameLogsFolder, $"Game_{DateTime.Now:yyyyMMdd_HHmmss}_{ShortId(data.GameInfo.GameId)}.json");
 
-            // Credentials don't belong in a log file.
-            var backup = JsonSerializer.SerializeToNode(data, IndentedJsonOptions)!.AsObject();
-            backup.Remove("token");
-            backup.Remove("secret");
-
-            await File.WriteAllTextAsync(filePath, backup.ToJsonString(IndentedJsonOptions), Encoding.UTF8);
+            await File.WriteAllTextAsync(filePath, ToJsonWithoutCredentials(data, IndentedJsonOptions), Encoding.UTF8);
             TownOfUsStatsPlugin.Logger.LogInfo($"Local backup saved: {filePath}");
         }
         catch (Exception ex)
@@ -141,13 +137,16 @@ public static class StatsExporter
         }
     }
 
-    private static async Task QueuePendingAsync(string json, string gameId)
+    // Queued payloads are stored without credentials, the current ones are added when sending.
+    private static async Task QueuePendingAsync(GameStatsData data)
     {
         try
         {
             Directory.CreateDirectory(PendingFolder);
             await File.WriteAllTextAsync(
-                Path.Combine(PendingFolder, $"{DateTime.UtcNow:yyyyMMdd_HHmmss}_{ShortId(gameId)}.json"), json, Encoding.UTF8);
+                Path.Combine(PendingFolder, $"{DateTime.UtcNow:yyyyMMdd_HHmmss}_{ShortId(data.GameInfo.GameId)}.json"),
+                ToJsonWithoutCredentials(data, JsonOptions),
+                Encoding.UTF8);
 
             foreach (var old in PendingFiles().SkipLast(MaxPendingExports))
             {
@@ -163,28 +162,54 @@ public static class StatsExporter
         }
     }
 
-    private static async Task SendPendingAsync(string endpoint)
+    // Never throws: a broken queue must not stop the current game from being sent.
+    private static async Task SendPendingAsync(ApiConfig config)
     {
-        if (!Directory.Exists(PendingFolder))
+        string[] files;
+        try
         {
+            files = Directory.Exists(PendingFolder) ? PendingFiles() : Array.Empty<string>();
+        }
+        catch (Exception ex)
+        {
+            TownOfUsStatsPlugin.Logger.LogError($"Cannot read pending export queue: {ex.Message}");
             return;
         }
 
-        foreach (var file in PendingFiles())
+        foreach (var file in files)
         {
-            var result = await ApiClient.SendToApiAsync(await File.ReadAllTextAsync(file), endpoint);
-            if (result == SendResult.Retryable)
+            try
             {
-                return; // API still unavailable, keep the rest for later
-            }
+                var payload = JsonNode.Parse(await File.ReadAllTextAsync(file))!.AsObject();
+                payload["token"] = config.ApiToken;
+                payload["secret"] = config.Secret;
 
-            if (result == SendResult.Rejected)
+                var result = await ApiClient.SendToApiAsync(payload.ToJsonString(JsonOptions), config.ApiEndpoint!);
+                if (result == SendResult.Retryable)
+                {
+                    return; // API still unavailable, keep the rest for later
+                }
+
+                if (result == SendResult.Rejected)
+                {
+                    TownOfUsStatsPlugin.Logger.LogWarning($"Queued export {Path.GetFileName(file)} rejected by API, dropping it");
+                }
+
+                File.Delete(file);
+            }
+            catch (Exception ex)
             {
-                TownOfUsStatsPlugin.Logger.LogWarning($"Queued export {Path.GetFileName(file)} rejected by API, dropping it");
+                TownOfUsStatsPlugin.Logger.LogError($"Skipping queued export {Path.GetFileName(file)}: {ex.Message}");
             }
-
-            File.Delete(file);
         }
+    }
+
+    private static string ToJsonWithoutCredentials(GameStatsData data, JsonSerializerOptions options)
+    {
+        var node = JsonSerializer.SerializeToNode(data, options)!.AsObject();
+        node.Remove("token");
+        node.Remove("secret");
+        return node.ToJsonString(options);
     }
 
     // File names start with a sortable UTC timestamp: oldest first.

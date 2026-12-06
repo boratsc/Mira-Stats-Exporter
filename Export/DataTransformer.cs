@@ -147,10 +147,11 @@ public static class DataTransformer
                 TotalTasks = totalTasks,
                 TasksCompleted = completedTasks,
                 Kills = killedPlayers.Count(k => k.KillerId == record.PlayerId && k.VictimId != record.PlayerId),
-                CorrectKills = history?.CorrectKills ?? 0,
-                IncorrectKills = history?.IncorrectKills ?? 0,
-                CorrectAssassinKills = history?.CorrectAssassinKills ?? 0,
-                IncorrectAssassinKills = history?.IncorrectAssassinKills ?? 0,
+                // The API rejects the whole game on a negative counter (min 0), so clamp defensively.
+                CorrectKills = Math.Max(0, history?.CorrectKills ?? 0),
+                IncorrectKills = Math.Max(0, history?.IncorrectKills ?? 0),
+                CorrectAssassinKills = Math.Max(0, history?.CorrectAssassinKills ?? 0),
+                IncorrectAssassinKills = Math.Max(0, history?.IncorrectAssassinKills ?? 0),
             },
         };
     }
