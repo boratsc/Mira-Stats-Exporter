@@ -75,6 +75,13 @@ public static class ApiClient
             }
 
             var code = (int)response.StatusCode;
+            if (code is >= 300 and < 400)
+            {
+                // Config problem, not the payload: keep it queued until ApiEndpoint points at the target.
+                TownOfUsStatsPlugin.Logger.LogError($"API endpoint redirects ({code}) to {response.Headers.Location} - set ApiEndpoint to that address");
+                return SendResult.Retryable;
+            }
+
             TownOfUsStatsPlugin.Logger.LogError($"API returned error: {code} - {body}");
             return code >= 500 || code == 429 || code == 408 ? SendResult.Retryable : SendResult.Rejected;
         }
