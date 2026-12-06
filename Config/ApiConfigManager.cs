@@ -3,42 +3,42 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Threading.Tasks;
 
 namespace TownOfUsStatsExporter.Config;
 
 /// <summary>
-/// Manager for reading and writing API configuration.
+/// Manager for reading API configuration (ApiSet.ini).
 /// </summary>
 public static class ApiConfigManager
 {
     private const string ConfigFileName = "ApiSet.ini";
 
     /// <summary>
-    /// Reads the API configuration from disk.
+    /// Gets the folder used for logs and the fallback config: Documents/TownOfUs.
+    /// </summary>
+    public static string DataFolder { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "TownOfUs");
+
+    /// <summary>
+    /// Reads the API configuration from disk, creating a default file if none exists.
+    /// Read on every export so edits apply without restarting the game.
     /// </summary>
     /// <returns>The configuration object.</returns>
-    public static async Task<ApiConfig> ReadConfigAsync()
+    public static ApiConfig ReadConfig()
     {
-        var config = new ApiConfig();
-
         try
         {
-            foreach (var configPath in GetConfigSearchPaths())
+            var configPath = GetConfigSearchPaths().FirstOrDefault(File.Exists);
+            if (configPath != null)
             {
-                if (File.Exists(configPath))
-                {
-                    TownOfUsStatsPlugin.Logger.LogInfo($"Reading config from: {configPath}");
-                    var lines = await File.ReadAllLinesAsync(configPath);
-                    config = ParseIniFile(lines);
-                    TownOfUsStatsPlugin.Logger.LogInfo($"Config loaded: EnableExport={config.EnableApiExport}");
-                    return config;
-                }
+                var config = ParseIniFile(File.ReadAllLines(configPath));
+                TownOfUsStatsPlugin.Logger.LogDebug($"Config loaded from {configPath}: EnableExport={config.EnableApiExport}");
+                return config;
             }
 
-            // No config found - create default
             var defaultPath = GetConfigSearchPaths().Last();
-            await CreateDefaultConfigAsync(defaultPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(defaultPath)!);
+            File.WriteAllText(defaultPath, DefaultConfig);
             TownOfUsStatsPlugin.Logger.LogWarning($"Config file created at: {defaultPath}");
         }
         catch (Exception ex)
@@ -46,29 +46,30 @@ public static class ApiConfigManager
             TownOfUsStatsPlugin.Logger.LogError($"Error reading config: {ex.Message}");
         }
 
-        return config;
+        return new ApiConfig();
     }
 
     private static IEnumerable<string> GetConfigSearchPaths()
     {
-        // 1. Game directory
-        var gameDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-        yield return Path.Combine(gameDirectory!, ConfigFileName);
+        // 1. Next to the plugin DLL (BepInEx/plugins)
+        var pluginDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        if (!string.IsNullOrEmpty(pluginDirectory))
+        {
+            yield return Path.Combine(pluginDirectory, ConfigFileName);
+        }
 
-        // 2. Documents/TownOfUs
-        var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var touFolder = Path.Combine(documentsPath, "TownOfUs");
-        Directory.CreateDirectory(touFolder);
-        yield return Path.Combine(touFolder, ConfigFileName);
+        // 2. Documents/TownOfUs (default location for a new file)
+        yield return Path.Combine(DataFolder, ConfigFileName);
     }
 
     private static ApiConfig ParseIniFile(string[] lines)
     {
         var config = new ApiConfig();
 
-        foreach (var line in lines)
+        foreach (var rawLine in lines)
         {
-            if (string.IsNullOrWhiteSpace(line) || line.Trim().StartsWith("#") || line.Trim().StartsWith(";"))
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith(';'))
             {
                 continue;
             }
@@ -79,41 +80,25 @@ public static class ApiConfigManager
                 continue;
             }
 
-            var key = parts[0].Trim();
             var value = parts[1].Trim();
+            var hasValue = value.Length > 0 && value != "null";
 
-            switch (key.ToLowerInvariant())
+            switch (parts[0].Trim().ToLowerInvariant())
             {
                 case "enableapiexport":
                     config.EnableApiExport = bool.TryParse(value, out var enable) && enable;
                     break;
-
-                case "apitoken":
-                    if (!string.IsNullOrWhiteSpace(value) && value != "null")
-                    {
-                        config.ApiToken = value;
-                    }
-
+                case "apitoken" when hasValue:
+                    config.ApiToken = value;
                     break;
-
-                case "apiendpoint":
-                    if (!string.IsNullOrWhiteSpace(value) && value != "null")
-                    {
-                        config.ApiEndpoint = value;
-                    }
-
+                case "apiendpoint" when hasValue:
+                    config.ApiEndpoint = value;
                     break;
-
                 case "savelocalbackup":
                     config.SaveLocalBackup = bool.TryParse(value, out var save) && save;
                     break;
-
-                case "secret":
-                    if (!string.IsNullOrWhiteSpace(value) && value != "null")
-                    {
-                        config.Secret = value;
-                    }
-
+                case "secret" when hasValue:
+                    config.Secret = value;
                     break;
             }
         }
@@ -121,22 +106,21 @@ public static class ApiConfigManager
         return config;
     }
 
-    private static async Task CreateDefaultConfigAsync(string configPath)
-    {
-        var defaultConfig = @"# TownOfUs Stats Exporter Configuration
+    private const string DefaultConfig = @"# TownOfUs Stats Exporter Configuration
 # Whether to enable API export (true/false)
 EnableApiExport=false
 
 # API Authentication Token
 ApiToken=
 
-# API Endpoint URL
+# API Endpoint URL. ""/among-data"" is appended automatically if missing,
+# e.g. https://api.example.com/api -> https://api.example.com/api/among-data
 ApiEndpoint=
 
-# Whether to save local backup copies (true/false)
+# Whether to save local backup copies to Documents/TownOfUs/GameLogs (true/false)
 SaveLocalBackup=false
 
-# Additional secret/password for API authentication
+# Secret/password for API authentication (required by the API)
 Secret=
 
 # Example configuration:
@@ -146,7 +130,4 @@ Secret=
 # SaveLocalBackup=true
 # Secret=your_secret_key_here
 ";
-
-        await File.WriteAllTextAsync(configPath, defaultConfig);
-    }
 }

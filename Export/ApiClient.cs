@@ -1,68 +1,73 @@
 using System;
 using System.Net.Http;
 using System.Text;
-using System.Text.Json;
 using System.Threading.Tasks;
-using TownOfUsStatsExporter.Models;
 
 namespace TownOfUsStatsExporter.Export;
+
+/// <summary>
+/// Result of sending a payload to the API.
+/// </summary>
+public enum SendResult
+{
+    /// <summary>Accepted by the API.</summary>
+    Success,
+
+    /// <summary>Network error, timeout or 5xx/429 - worth retrying later.</summary>
+    Retryable,
+
+    /// <summary>Rejected by the API (4xx: validation, auth, duplicate) - retrying will not help.</summary>
+    Rejected,
+}
 
 /// <summary>
 /// HTTP client for sending data to API.
 /// </summary>
 public static class ApiClient
 {
-    private static readonly HttpClient httpClient = new()
-    {
-        Timeout = TimeSpan.FromSeconds(30),
-    };
+    private static readonly HttpClient HttpClient = CreateClient();
 
     /// <summary>
-    /// Sends game stats data to the API endpoint.
+    /// Builds the final API URL: appends "/among-data" when missing.
     /// </summary>
-    /// <param name="data">The game stats data to send.</param>
-    /// <param name="endpoint">The API endpoint URL.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    public static async Task SendToApiAsync(GameStatsData data, string endpoint)
+    /// <param name="endpoint">The configured endpoint.</param>
+    /// <returns>The URL to post to.</returns>
+    public static string BuildApiUrl(string endpoint)
     {
+        var apiUrl = endpoint.Trim().TrimEnd('/');
+        return apiUrl.EndsWith("/among-data", StringComparison.OrdinalIgnoreCase) ? apiUrl : apiUrl + "/among-data";
+    }
+
+    /// <summary>
+    /// Sends an already serialized game stats payload to the API endpoint.
+    /// </summary>
+    /// <param name="json">The JSON payload.</param>
+    /// <param name="endpoint">The configured API endpoint.</param>
+    /// <returns>The send result.</returns>
+    public static async Task<SendResult> SendToApiAsync(string json, string endpoint)
+    {
+        var apiUrl = BuildApiUrl(endpoint);
+        if (apiUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        {
+            TownOfUsStatsPlugin.Logger.LogWarning("API endpoint uses plain HTTP - token and secret are sent unencrypted");
+        }
+
         try
         {
-            // Ensure endpoint ends with /among-data
-            var apiUrl = endpoint.TrimEnd('/');
-            if (!apiUrl.EndsWith("/among-data", StringComparison.OrdinalIgnoreCase))
-            {
-                apiUrl += "/among-data";
-            }
-
-            TownOfUsStatsPlugin.Logger.LogInfo($"Sending data to API: {apiUrl}");
-
-            var jsonOptions = new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                WriteIndented = false,
-                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-            };
-
-            var jsonData = JsonSerializer.Serialize(data, jsonOptions);
-            var content = new StringContent(jsonData, Encoding.UTF8, "application/json");
-
-            httpClient.DefaultRequestHeaders.Clear();
-            httpClient.DefaultRequestHeaders.Add(
-                "User-Agent",
-                $"TownOfUs-StatsExporter/{TownOfUsStatsPlugin.PluginVersion}");
-
-            var response = await httpClient.PostAsync(apiUrl, content);
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var response = await HttpClient.PostAsync(apiUrl, content);
+            var body = await response.Content.ReadAsStringAsync();
 
             if (response.IsSuccessStatusCode)
             {
-                var responseContent = await response.Content.ReadAsStringAsync();
-                TownOfUsStatsPlugin.Logger.LogInfo($"API response: {responseContent}");
+                TownOfUsStatsPlugin.Logger.LogInfo($"API accepted game stats ({(int)response.StatusCode})");
+                TownOfUsStatsPlugin.Logger.LogDebug($"API response: {body}");
+                return SendResult.Success;
             }
-            else
-            {
-                var errorContent = await response.Content.ReadAsStringAsync();
-                TownOfUsStatsPlugin.Logger.LogError($"API returned error: {response.StatusCode} - {errorContent}");
-            }
+
+            var code = (int)response.StatusCode;
+            TownOfUsStatsPlugin.Logger.LogError($"API returned error: {code} - {body}");
+            return code >= 500 || code == 429 || code == 408 ? SendResult.Retryable : SendResult.Rejected;
         }
         catch (HttpRequestException httpEx)
         {
@@ -70,11 +75,20 @@ public static class ApiClient
         }
         catch (TaskCanceledException)
         {
-            TownOfUsStatsPlugin.Logger.LogError("API request timeout (30 seconds exceeded)");
+            TownOfUsStatsPlugin.Logger.LogError($"API request timeout ({HttpClient.Timeout.TotalSeconds}s exceeded)");
         }
         catch (Exception ex)
         {
             TownOfUsStatsPlugin.Logger.LogError($"Unexpected error sending to API: {ex.Message}");
         }
+
+        return SendResult.Retryable;
+    }
+
+    private static HttpClient CreateClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        client.DefaultRequestHeaders.Add("User-Agent", $"TownOfUs-StatsExporter/{TownOfUsStatsPlugin.PluginVersion}");
+        return client;
     }
 }

@@ -58,8 +58,7 @@ Among Us/BepInEx/plugins/
 ```
 
 3. Uruchom grę raz (powstanie konfiguracja)
-4. Ustaw konfigurację
-5. Uruchom grę ponownie
+4. Ustaw konfigurację (plik jest czytany po każdej grze, restart nie jest potrzebny)
 
 Gotowe.
 
@@ -67,16 +66,20 @@ Gotowe.
 
 ## 🛠️ Konfiguracja (prosto)
 
-Plugin tworzy plik `ApiSet.ini`.
+Plugin tworzy plik `ApiSet.ini` w `Documents/TownOfUs/` (albo czyta go z folderu pluginu, jeśli tam leży).
 
 Możesz ustawić:
 
-- czy eksport jest włączony  
-- endpoint API  
-- token  
-- zapis lokalny  
+- `EnableApiExport` - czy wysyłać do API
+- `ApiEndpoint` - adres API (`/among-data` jest doklejane automatycznie)
+- `ApiToken` i `Secret` - oba wymagane do wysyłki
+- `SaveLocalBackup` - zapis lokalny
 
-Najprościej: włącz zapis lokalny i masz historię gier.
+Najprościej: włącz zapis lokalny i masz historię gier. Działa także bez API.
+
+Gdy API jest niedostępne (brak sieci, timeout, błąd serwera), gra trafia do `Documents/TownOfUs/PendingExports/` i jest wysyłana ponownie po kolejnej grze.
+
+Pomijane są gry Hide & Seek, freeplay i lokalne oraz widzowie.
 
 ---
 
@@ -88,7 +91,18 @@ Jeśli zapis lokalny jest włączony:
 Documents/TownOfUs/GameLogs/
 ```
 
-Każda gra to osobny plik JSON.
+Każda gra to osobny plik JSON (bez tokenu i sekretu).
+
+---
+
+## 🏗️ Budowanie
+
+```
+dotnet build TownOfUsStatsExporter.csproj -c Release
+dotnet test Tests/RichText.Tests.csproj
+```
+
+Wynik: `bin/Release/MiraStatsExporter.dll`. Pisane pod Town of Us: Mira 1.7.3 i 1.7.9-beta2.
 
 ---
 

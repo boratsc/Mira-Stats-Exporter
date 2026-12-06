@@ -70,7 +70,7 @@ public class GameInfoData
     public string GameMode { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the game duration in seconds.
+    /// Gets or sets the match duration in seconds (from intro cutscene to game end).
     /// </summary>
     [JsonPropertyName("duration")]
     public float Duration { get; set; }
@@ -128,6 +128,18 @@ public class PlayerExportData
     /// </summary>
     [JsonPropertyName("modifiers")]
     public List<string> Modifiers { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets language-independent role identifiers, parallel to <see cref="Roles"/>.
+    /// </summary>
+    [JsonPropertyName("roleIds")]
+    public List<string> RoleIds { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets language-independent modifier identifiers, parallel to <see cref="Modifiers"/>.
+    /// </summary>
+    [JsonPropertyName("modifierIds")]
+    public List<string> ModifierIds { get; set; } = new();
 
     /// <summary>
     /// Gets or sets a value indicating whether the player won.
