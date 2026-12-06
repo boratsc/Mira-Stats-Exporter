@@ -51,7 +51,7 @@ public static class ApiClient
         if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var uri) || !TransportPolicy.IsAllowed(uri))
         {
             TownOfUsStatsPlugin.Logger.LogError($"Refusing to send credentials to {apiUrl}: use https (plain http is allowed only for localhost and private network addresses)");
-            return SendResult.Rejected;
+            return SendResult.Retryable; // config problem, not the payload: keep the queue until the endpoint is fixed
         }
 
         try
@@ -113,7 +113,8 @@ public static class ApiClient
     {
         // Sending runs in the background, so a long timeout costs nothing. A timeout means the game
         // is queued and sent again, and the API may already have saved it, so prefer waiting.
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        // No auto-redirects: a redirect could resend credentials to a URL TransportPolicy never checked.
+        var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
         client.DefaultRequestHeaders.Add("User-Agent", $"TownOfUs-StatsExporter/{TownOfUsStatsPlugin.PluginVersion}");
         return client;
     }
