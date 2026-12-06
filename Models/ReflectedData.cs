@@ -1,7 +1,9 @@
+using System.Collections.Generic;
+
 namespace TownOfUsStatsExporter.Models;
 
 /// <summary>
-/// DTO for player record data extracted via reflection from TOU Mira.
+/// DTO for player record data extracted via reflection from TOU Mira (EndGameData.PlayerRecords).
 /// </summary>
 public class PlayerRecordData
 {
@@ -11,7 +13,7 @@ public class PlayerRecordData
     public string PlayerName { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the role string representation.
+    /// Gets or sets the role string representation (rich text, localized).
     /// </summary>
     public string RoleString { get; set; } = string.Empty;
 
@@ -26,16 +28,41 @@ public class PlayerRecordData
     public byte PlayerId { get; set; }
 
     /// <summary>
-    /// Gets or sets the team string representation.
+    /// Gets or sets the team string representation (ModdedRoleTeams).
     /// </summary>
     public string TeamString { get; set; } = string.Empty;
 }
 
 /// <summary>
-/// DTO for player stats data extracted via reflection from TOU Mira.
+/// DTO for per-player data from TOU Mira GameHistory.PlayerStats.
 /// </summary>
-public class PlayerStatsData
+public class PlayerHistoryData
 {
+    /// <summary>
+    /// Gets or sets a value indicating whether the player was a spectator.
+    /// </summary>
+    public bool IsSpectator { get; set; }
+
+    /// <summary>
+    /// Gets the displayed (localized) names of roles the player had, in order.
+    /// </summary>
+    public List<string> RoleNames { get; } = new();
+
+    /// <summary>
+    /// Gets the language-independent role identifiers, parallel to <see cref="RoleNames"/>.
+    /// </summary>
+    public List<string> RoleIds { get; } = new();
+
+    /// <summary>
+    /// Gets the displayed (localized) names of the player's modifiers.
+    /// </summary>
+    public List<string> ModifierNames { get; } = new();
+
+    /// <summary>
+    /// Gets the language-independent modifier identifiers, parallel to <see cref="ModifierNames"/>.
+    /// </summary>
+    public List<string> ModifierIds { get; } = new();
+
     /// <summary>
     /// Gets or sets the number of correct kills.
     /// </summary>

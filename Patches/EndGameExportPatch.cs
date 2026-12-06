@@ -1,18 +1,20 @@
-using HarmonyLib;
 using System;
 using System.Threading.Tasks;
+using HarmonyLib;
+using InnerNet;
 
 namespace TownOfUsStatsExporter.Patches;
 
 /// <summary>
 /// Patch on AmongUsClient.OnGameEnd to trigger stats export.
-/// Uses Low priority to execute AFTER TOU Mira's BuildEndGameData() patch.
+/// Low priority: runs after TOU Mira's own postfix that calls BuildEndGameData().
 /// </summary>
 [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.OnGameEnd))]
 public static class EndGameExportPatch
 {
     /// <summary>
-    /// Postfix patch - runs after TOU Mira's BuildEndGameData() has populated EndGameData.PlayerRecords.
+    /// Collects data synchronously on the main thread (game objects are not thread-safe and
+    /// TOU clears EndGameData in EndGameManager.Start), then writes and sends in the background.
     /// </summary>
     /// <param name="__instance">The AmongUsClient instance.</param>
     [HarmonyPostfix]
@@ -21,33 +23,47 @@ public static class EndGameExportPatch
     {
         try
         {
-            TownOfUsStatsPlugin.Logger.LogInfo("=== End Game Export Patch Triggered ===");
-
-            // Check if this is Hide & Seek mode (skip export)
-            if (GameOptionsManager.Instance?.CurrentGameOptions?.GameMode == AmongUs.GameOptions.GameModes.HideNSeek)
+            if (__instance.NetworkMode != NetworkModes.OnlineGame)
             {
-                TownOfUsStatsPlugin.Logger.LogInfo("Hide & Seek mode detected - skipping export");
+                TownOfUsStatsPlugin.Logger.LogInfo($"{__instance.NetworkMode} game - skipping export");
                 return;
             }
 
-            // Fire-and-forget async export (don't block UI)
-            _ = Task.Run(async () =>
+            if (GameOptionsManager.Instance?.CurrentGameOptions?.GameMode == AmongUs.GameOptions.GameModes.HideNSeek)
             {
-                try
-                {
-                    await Export.StatsExporter.ExportGameStatsAsync();
-                }
-                catch (Exception ex)
-                {
-                    TownOfUsStatsPlugin.Logger.LogError($"Unhandled error in stats export: {ex}");
-                }
-            });
+                TownOfUsStatsPlugin.Logger.LogInfo("Hide & Seek mode - skipping export");
+                return;
+            }
 
-            TownOfUsStatsPlugin.Logger.LogInfo("Stats export task started in background");
+            var collected = Export.StatsExporter.CollectGameStats();
+            if (collected is not { } result)
+            {
+                return;
+            }
+
+            // Fire-and-forget: file and network I/O must not block the end game screen.
+            _ = Task.Run(() => Export.StatsExporter.WriteAndSendAsync(result.Data, result.Config));
         }
         catch (Exception ex)
         {
             TownOfUsStatsPlugin.Logger.LogError($"Error in EndGameExportPatch: {ex}");
         }
+        finally
+        {
+            Export.StatsExporter.MatchStartUtc = null;
+        }
     }
+}
+
+/// <summary>
+/// Remembers when the match started, for the duration field.
+/// </summary>
+[HarmonyPatch(typeof(IntroCutscene), nameof(IntroCutscene.CoBegin))]
+public static class GameStartPatch
+{
+    /// <summary>
+    /// Runs when the intro cutscene starts (all clients).
+    /// </summary>
+    [HarmonyPrefix]
+    public static void Prefix() => Export.StatsExporter.MatchStartUtc = DateTime.UtcNow;
 }
